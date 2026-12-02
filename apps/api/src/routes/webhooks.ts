@@ -52,25 +52,6 @@ webhooks.post('/clerk', async (c) => {
         phone: data.phone_numbers?.[0]?.phone_number,
         role,
       }).onConflictDoNothing()
-
-      if (role === 'master') {
-        const user = await db.query.users.findFirst({
-          where: eq(users.clerkId, data.id),
-        })
-
-        if (user) {
-          const slug = generateSlug(data.first_name, data.last_name, data.id)
-
-          await db.insert(providerProfiles).values({
-            userId: user.id,
-            slug,
-            name: `${data.first_name ?? ''} ${data.last_name ?? ''}`.trim() || 'Новий майстер',
-            categoryId: '00000000-0000-0000-0000-000000000000',
-            cityId: '00000000-0000-0000-0000-000000000000',
-            status: 'draft',
-          }).onConflictDoNothing()
-        }
-      }
       break
     }
 
@@ -105,27 +86,5 @@ webhooks.post('/clerk', async (c) => {
 
   return c.json({ received: true })
 })
-
-function generateSlug(firstName?: string, lastName?: string, id?: string): string {
-  const translitMap: Record<string, string> = {
-    а: 'a', б: 'b', в: 'v', г: 'h', ґ: 'g', д: 'd', е: 'e', є: 'ye',
-    ж: 'zh', з: 'z', и: 'y', і: 'i', ї: 'yi', й: 'y', к: 'k', л: 'l',
-    м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u',
-    ф: 'f', х: 'kh', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'shch', ю: 'yu',
-    я: 'ya', ь: '', "'": '', '\u2019': '', '\u02BC': '',
-  }
-
-  const name = `${firstName ?? ''}-${lastName ?? ''}`.toLowerCase().trim()
-  const transliterated = name
-    .split('')
-    .map((c) => translitMap[c] ?? c)
-    .join('')
-    .replace(/[^a-z0-9-]/g, '')
-    .replace(/-+/g, '-')
-    .replace(/^-|-$/g, '')
-
-  const suffix = (id ?? crypto.randomUUID()).slice(-6)
-  return transliterated ? `${transliterated}-${suffix}` : `master-${suffix}`
-}
 
 export default webhooks

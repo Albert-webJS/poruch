@@ -1,8 +1,8 @@
 import { Hono } from 'hono'
 import { zValidator } from '@hono/zod-validator'
 import { eq, and, desc, isNull, lt } from 'drizzle-orm'
-import { bookingRequests, bookingStatusHistory, clientContacts, providerProfiles, providerServices } from '@poruch/db/schema'
-import { CreateBooking, ConfirmBooking, DeclineBooking, ProposeBooking, CancelBooking, BookingListQuery } from '@poruch/validators'
+import { bookingRequests, bookingStatusHistory, clientContacts, providerProfiles, providerServices, reviews } from '@poruch/db/schema'
+import { CreateBooking, ConfirmBooking, DeclineBooking, ProposeBooking, CancelBooking, BookingListQuery, CreateReview } from '@poruch/validators'
 import type { AppEnv } from '../lib/bindings.js'
 import { getDb } from '../lib/db.js'
 import { success, paginated } from '../lib/response.js'
@@ -149,43 +149,37 @@ bookings.post('/:id/confirm', requireAuth, requireMaster, resolveProvider, zVali
   const body = c.req.valid('json')
   const providerId = c.get('providerId')!
 
-  const result = await db.transaction(async (tx) => {
-    const [booking] = await tx
-      .select()
-      .from(bookingRequests)
-      .where(eq(bookingRequests.id, bookingId))
-      .for('update')
+  const booking = await db.query.bookingRequests.findFirst({
+    where: and(eq(bookingRequests.id, bookingId), isNull(bookingRequests.deletedAt)),
+  })
 
-    if (!booking || booking.providerId !== providerId) throw DomainError.notFound('Booking not found')
+  if (!booking || booking.providerId !== providerId) throw DomainError.notFound('Booking not found')
 
-    assertTransition(booking.status, 'confirmed')
+  assertTransition(booking.status, 'confirmed')
 
-    const confirmedDate = body.confirmedDate ?? booking.preferredDate
-    const confirmedTime = body.confirmedTime ?? booking.preferredTime
+  const confirmedDate = body.confirmedDate ?? booking.preferredDate
+  const confirmedTime = body.confirmedTime ?? booking.preferredTime
 
-    const [updated] = await tx
-      .update(bookingRequests)
-      .set({
-        status: 'confirmed',
-        confirmedDate,
-        confirmedTime,
-        expiresAt: null,
-        version: booking.version + 1,
-        updatedAt: new Date(),
-      })
-      .where(and(eq(bookingRequests.id, bookingId), eq(bookingRequests.version, booking.version)))
-      .returning()
-
-    if (!updated) throw DomainError.conflict('Booking was modified by another request')
-
-    await tx.insert(bookingStatusHistory).values({
-      bookingId,
-      previousStatus: booking.status,
-      newStatus: 'confirmed',
-      changedBy: c.get('userId'),
+  const [updated] = await db
+    .update(bookingRequests)
+    .set({
+      status: 'confirmed',
+      confirmedDate,
+      confirmedTime,
+      expiresAt: null,
+      version: booking.version + 1,
+      updatedAt: new Date(),
     })
+    .where(and(eq(bookingRequests.id, bookingId), eq(bookingRequests.version, booking.version)))
+    .returning()
 
-    return updated
+  if (!updated) throw DomainError.conflict('Booking was modified by another request')
+
+  await db.insert(bookingStatusHistory).values({
+    bookingId,
+    previousStatus: booking.status,
+    newStatus: 'confirmed',
+    changedBy: c.get('userId'),
   })
 
   await c.env.NOTIFICATIONS_QUEUE?.send({
@@ -194,7 +188,7 @@ bookings.post('/:id/confirm', requireAuth, requireMaster, resolveProvider, zVali
     idempotencyKey: `${bookingId}:confirmed:${Date.now()}`,
   })
 
-  return success(c, result)
+  return success(c, updated)
 })
 
 bookings.post('/:id/decline', requireAuth, requireMaster, resolveProvider, zValidator('json', DeclineBooking), async (c) => {
@@ -203,35 +197,33 @@ bookings.post('/:id/decline', requireAuth, requireMaster, resolveProvider, zVali
   const body = c.req.valid('json')
   const providerId = c.get('providerId')!
 
-  const result = await db.transaction(async (tx) => {
-    const [booking] = await tx.select().from(bookingRequests).where(eq(bookingRequests.id, bookingId)).for('update')
-    if (!booking || booking.providerId !== providerId) throw DomainError.notFound('Booking not found')
+  const booking = await db.query.bookingRequests.findFirst({
+    where: and(eq(bookingRequests.id, bookingId), isNull(bookingRequests.deletedAt)),
+  })
+  if (!booking || booking.providerId !== providerId) throw DomainError.notFound('Booking not found')
 
-    assertTransition(booking.status, 'declined')
+  assertTransition(booking.status, 'declined')
 
-    const [updated] = await tx
-      .update(bookingRequests)
-      .set({
-        status: 'declined',
-        declineReason: body.reason,
-        expiresAt: null,
-        version: booking.version + 1,
-        updatedAt: new Date(),
-      })
-      .where(and(eq(bookingRequests.id, bookingId), eq(bookingRequests.version, booking.version)))
-      .returning()
-
-    if (!updated) throw DomainError.conflict('Booking was modified by another request')
-
-    await tx.insert(bookingStatusHistory).values({
-      bookingId,
-      previousStatus: booking.status,
-      newStatus: 'declined',
-      changedBy: c.get('userId'),
-      reason: body.reason,
+  const [updated] = await db
+    .update(bookingRequests)
+    .set({
+      status: 'declined',
+      declineReason: body.reason,
+      expiresAt: null,
+      version: booking.version + 1,
+      updatedAt: new Date(),
     })
+    .where(and(eq(bookingRequests.id, bookingId), eq(bookingRequests.version, booking.version)))
+    .returning()
 
-    return updated
+  if (!updated) throw DomainError.conflict('Booking was modified by another request')
+
+  await db.insert(bookingStatusHistory).values({
+    bookingId,
+    previousStatus: booking.status,
+    newStatus: 'declined',
+    changedBy: c.get('userId'),
+    reason: body.reason,
   })
 
   await c.env.NOTIFICATIONS_QUEUE?.send({
@@ -240,7 +232,7 @@ bookings.post('/:id/decline', requireAuth, requireMaster, resolveProvider, zVali
     idempotencyKey: `${bookingId}:declined:${Date.now()}`,
   })
 
-  return success(c, result)
+  return success(c, updated)
 })
 
 bookings.post('/:id/propose', requireAuth, requireMaster, resolveProvider, zValidator('json', ProposeBooking), async (c) => {
@@ -249,38 +241,36 @@ bookings.post('/:id/propose', requireAuth, requireMaster, resolveProvider, zVali
   const body = c.req.valid('json')
   const providerId = c.get('providerId')!
 
-  const result = await db.transaction(async (tx) => {
-    const [booking] = await tx.select().from(bookingRequests).where(eq(bookingRequests.id, bookingId)).for('update')
-    if (!booking || booking.providerId !== providerId) throw DomainError.notFound('Booking not found')
+  const booking = await db.query.bookingRequests.findFirst({
+    where: and(eq(bookingRequests.id, bookingId), isNull(bookingRequests.deletedAt)),
+  })
+  if (!booking || booking.providerId !== providerId) throw DomainError.notFound('Booking not found')
 
-    assertTransition(booking.status, 'proposed')
+  assertTransition(booking.status, 'proposed')
 
-    const expiresAt = getExpiresAt('proposed', 24)
+  const expiresAt = getExpiresAt('proposed', 24)
 
-    const [updated] = await tx
-      .update(bookingRequests)
-      .set({
-        status: 'proposed',
-        proposedDate: body.proposedDate,
-        proposedTime: body.proposedTime,
-        proposedMessage: body.message,
-        expiresAt,
-        version: booking.version + 1,
-        updatedAt: new Date(),
-      })
-      .where(and(eq(bookingRequests.id, bookingId), eq(bookingRequests.version, booking.version)))
-      .returning()
-
-    if (!updated) throw DomainError.conflict('Booking was modified by another request')
-
-    await tx.insert(bookingStatusHistory).values({
-      bookingId,
-      previousStatus: booking.status,
-      newStatus: 'proposed',
-      changedBy: c.get('userId'),
+  const [updated] = await db
+    .update(bookingRequests)
+    .set({
+      status: 'proposed',
+      proposedDate: body.proposedDate,
+      proposedTime: body.proposedTime,
+      proposedMessage: body.message,
+      expiresAt,
+      version: booking.version + 1,
+      updatedAt: new Date(),
     })
+    .where(and(eq(bookingRequests.id, bookingId), eq(bookingRequests.version, booking.version)))
+    .returning()
 
-    return updated
+  if (!updated) throw DomainError.conflict('Booking was modified by another request')
+
+  await db.insert(bookingStatusHistory).values({
+    bookingId,
+    previousStatus: booking.status,
+    newStatus: 'proposed',
+    changedBy: c.get('userId'),
   })
 
   await c.env.NOTIFICATIONS_QUEUE?.send({
@@ -289,7 +279,7 @@ bookings.post('/:id/propose', requireAuth, requireMaster, resolveProvider, zVali
     idempotencyKey: `${bookingId}:proposed:${Date.now()}`,
   })
 
-  return success(c, result)
+  return success(c, updated)
 })
 
 bookings.post('/:id/complete', requireAuth, requireMaster, resolveProvider, async (c) => {
@@ -297,31 +287,29 @@ bookings.post('/:id/complete', requireAuth, requireMaster, resolveProvider, asyn
   const bookingId = c.req.param('id')
   const providerId = c.get('providerId')!
 
-  const result = await db.transaction(async (tx) => {
-    const [booking] = await tx.select().from(bookingRequests).where(eq(bookingRequests.id, bookingId)).for('update')
-    if (!booking || booking.providerId !== providerId) throw DomainError.notFound('Booking not found')
+  const booking = await db.query.bookingRequests.findFirst({
+    where: and(eq(bookingRequests.id, bookingId), isNull(bookingRequests.deletedAt)),
+  })
+  if (!booking || booking.providerId !== providerId) throw DomainError.notFound('Booking not found')
 
-    assertTransition(booking.status, 'completed')
+  assertTransition(booking.status, 'completed')
 
-    const [updated] = await tx
-      .update(bookingRequests)
-      .set({ status: 'completed', version: booking.version + 1, updatedAt: new Date() })
-      .where(and(eq(bookingRequests.id, bookingId), eq(bookingRequests.version, booking.version)))
-      .returning()
+  const [updated] = await db
+    .update(bookingRequests)
+    .set({ status: 'completed', version: booking.version + 1, updatedAt: new Date() })
+    .where(and(eq(bookingRequests.id, bookingId), eq(bookingRequests.version, booking.version)))
+    .returning()
 
-    if (!updated) throw DomainError.conflict('Booking was modified by another request')
+  if (!updated) throw DomainError.conflict('Booking was modified by another request')
 
-    await tx.insert(bookingStatusHistory).values({
-      bookingId,
-      previousStatus: booking.status,
-      newStatus: 'completed',
-      changedBy: c.get('userId'),
-    })
-
-    return updated
+  await db.insert(bookingStatusHistory).values({
+    bookingId,
+    previousStatus: booking.status,
+    newStatus: 'completed',
+    changedBy: c.get('userId'),
   })
 
-  return success(c, result)
+  return success(c, updated)
 })
 
 bookings.get('/status/:token', async (c) => {
@@ -333,6 +321,7 @@ bookings.get('/status/:token', async (c) => {
     with: {
       provider: { columns: { name: true, slug: true, photoUrl: true } },
       service: { columns: { name: true } },
+      review: { columns: { id: true } },
     },
   })
 
@@ -353,6 +342,7 @@ bookings.get('/status/:token', async (c) => {
     proposedTime: booking.proposedTime,
     proposedMessage: booking.proposedMessage,
     createdAt: booking.createdAt,
+    hasReview: !!booking.review,
   })
 })
 
@@ -361,46 +351,40 @@ bookings.post('/status/:token/cancel', zValidator('json', CancelBooking), async 
   const token = c.req.param('token')
   const body = c.req.valid('json')
 
-  const result = await db.transaction(async (tx) => {
-    const [booking] = await tx
-      .select()
-      .from(bookingRequests)
-      .where(and(eq(bookingRequests.accessToken, token), isNull(bookingRequests.deletedAt)))
-      .for('update')
+  const booking = await db.query.bookingRequests.findFirst({
+    where: and(eq(bookingRequests.accessToken, token), isNull(bookingRequests.deletedAt)),
+  })
 
-    if (!booking) throw DomainError.notFound('Booking not found')
+  if (!booking) throw DomainError.notFound('Booking not found')
 
-    assertTransition(booking.status, 'cancelled')
+  assertTransition(booking.status, 'cancelled')
 
-    const [updated] = await tx
-      .update(bookingRequests)
-      .set({
-        status: 'cancelled',
-        cancelReason: body.reason,
-        expiresAt: null,
-        version: booking.version + 1,
-        updatedAt: new Date(),
-      })
-      .where(and(eq(bookingRequests.id, booking.id), eq(bookingRequests.version, booking.version)))
-      .returning()
-
-    if (!updated) throw DomainError.conflict('Booking was modified')
-
-    await tx.insert(bookingStatusHistory).values({
-      bookingId: booking.id,
-      previousStatus: booking.status,
-      newStatus: 'cancelled',
-      changedBy: 'client',
-      reason: body.reason,
+  const [updated] = await db
+    .update(bookingRequests)
+    .set({
+      status: 'cancelled',
+      cancelReason: body.reason,
+      expiresAt: null,
+      version: booking.version + 1,
+      updatedAt: new Date(),
     })
+    .where(and(eq(bookingRequests.id, booking.id), eq(bookingRequests.version, booking.version)))
+    .returning()
 
-    return updated
+  if (!updated) throw DomainError.conflict('Booking was modified')
+
+  await db.insert(bookingStatusHistory).values({
+    bookingId: booking.id,
+    previousStatus: booking.status,
+    newStatus: 'cancelled',
+    changedBy: 'client',
+    reason: body.reason,
   })
 
   await c.env.NOTIFICATIONS_QUEUE?.send({
     type: 'booking_cancelled',
-    bookingId: result.id,
-    idempotencyKey: `${result.id}:cancelled:${Date.now()}`,
+    bookingId: booking.id,
+    idempotencyKey: `${booking.id}:cancelled:${Date.now()}`,
   })
 
   return success(c, { status: 'cancelled' })
@@ -410,53 +394,97 @@ bookings.post('/status/:token/accept', async (c) => {
   const db = getDb(c)
   const token = c.req.param('token')
 
-  const result = await db.transaction(async (tx) => {
-    const [booking] = await tx
-      .select()
-      .from(bookingRequests)
-      .where(and(eq(bookingRequests.accessToken, token), isNull(bookingRequests.deletedAt)))
-      .for('update')
+  const booking = await db.query.bookingRequests.findFirst({
+    where: and(eq(bookingRequests.accessToken, token), isNull(bookingRequests.deletedAt)),
+  })
 
-    if (!booking) throw DomainError.notFound('Booking not found')
+  if (!booking) throw DomainError.notFound('Booking not found')
 
-    assertTransition(booking.status, 'confirmed')
+  assertTransition(booking.status, 'confirmed')
 
-    if (!booking.proposedDate || !booking.proposedTime) {
-      throw DomainError.conflict('No proposal to accept')
-    }
+  if (!booking.proposedDate || !booking.proposedTime) {
+    throw DomainError.conflict('No proposal to accept')
+  }
 
-    const [updated] = await tx
-      .update(bookingRequests)
-      .set({
-        status: 'confirmed',
-        confirmedDate: booking.proposedDate,
-        confirmedTime: booking.proposedTime,
-        expiresAt: null,
-        version: booking.version + 1,
-        updatedAt: new Date(),
-      })
-      .where(and(eq(bookingRequests.id, booking.id), eq(bookingRequests.version, booking.version)))
-      .returning()
-
-    if (!updated) throw DomainError.conflict('Booking was modified')
-
-    await tx.insert(bookingStatusHistory).values({
-      bookingId: booking.id,
-      previousStatus: booking.status,
-      newStatus: 'confirmed',
-      changedBy: 'client',
+  const [updated] = await db
+    .update(bookingRequests)
+    .set({
+      status: 'confirmed',
+      confirmedDate: booking.proposedDate,
+      confirmedTime: booking.proposedTime,
+      expiresAt: null,
+      version: booking.version + 1,
+      updatedAt: new Date(),
     })
+    .where(and(eq(bookingRequests.id, booking.id), eq(bookingRequests.version, booking.version)))
+    .returning()
 
-    return updated
+  if (!updated) throw DomainError.conflict('Booking was modified')
+
+  await db.insert(bookingStatusHistory).values({
+    bookingId: booking.id,
+    previousStatus: booking.status,
+    newStatus: 'confirmed',
+    changedBy: 'client',
   })
 
   await c.env.NOTIFICATIONS_QUEUE?.send({
     type: 'booking_confirmed',
-    bookingId: result.id,
-    idempotencyKey: `${result.id}:confirmed:${Date.now()}`,
+    bookingId: booking.id,
+    idempotencyKey: `${booking.id}:confirmed:${Date.now()}`,
   })
 
   return success(c, { status: 'confirmed' })
+})
+
+// --- Відгук клієнта (за токеном бронювання) ---
+
+bookings.post('/review/:token', zValidator('json', CreateReview), async (c) => {
+  // Simple rate limit: max 5 review attempts per IP per hour
+  const ip = c.req.header('CF-Connecting-IP') ?? c.req.header('X-Forwarded-For') ?? 'unknown'
+  const kv = c.env.KV
+  if (kv) {
+    const rlKey = `rl:review:${ip}`
+    const count = parseInt(await kv.get(rlKey) ?? '0', 10)
+    if (count >= 5) {
+      throw DomainError.rateLimited('Забагато спроб. Спробуйте пізніше.')
+    }
+    await kv.put(rlKey, String(count + 1), { expirationTtl: 3600 })
+  }
+
+  const db = getDb(c)
+  const token = c.req.param('token')
+  const body = c.req.valid('json')
+
+  const booking = await db.query.bookingRequests.findFirst({
+    where: and(eq(bookingRequests.accessToken, token), isNull(bookingRequests.deletedAt)),
+  })
+
+  if (!booking) throw DomainError.notFound('Бронювання не знайдено')
+
+  if (booking.status !== 'completed') {
+    throw DomainError.validation('Відгук можна залишити лише після завершення послуги')
+  }
+
+  // Перевірка чи вже існує відгук
+  const existingReview = await db.query.reviews.findFirst({
+    where: eq(reviews.bookingId, booking.id),
+  })
+
+  if (existingReview) {
+    throw DomainError.conflict('Ви вже залишили відгук')
+  }
+
+  const [review] = await db.insert(reviews).values({
+    bookingId: booking.id,
+    providerId: booking.providerId,
+    clientContactId: booking.clientContactId,
+    rating: body.rating,
+    comment: body.comment,
+    isPublished: true,
+  }).returning()
+
+  return success(c, review, 201)
 })
 
 function maskPhone(phone: string): string {

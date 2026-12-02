@@ -36,6 +36,25 @@ app.route('/api/v1/providers', providers)
 app.route('/api/v1/schedule', schedule)
 app.route('/api/v1/bookings', bookings)
 
+// Serve R2 media files
+app.get('/media/*', async (c) => {
+  const r2 = c.env.R2
+  if (!r2) return c.notFound()
+
+  const key = decodeURIComponent(c.req.path.replace(/^\/media\//, ''))
+  if (!key || key.includes('..') || key.startsWith('/') || !key.startsWith('providers/')) {
+    return c.notFound()
+  }
+  const object = await r2.get(key)
+  if (!object) return c.notFound()
+
+  const headers = new Headers()
+  headers.set('Content-Type', object.httpMetadata?.contentType ?? 'application/octet-stream')
+  headers.set('Cache-Control', 'public, max-age=31536000, immutable')
+
+  return new Response(object.body, { headers })
+})
+
 app.get('/health', async (c) => {
   return c.json({ status: 'ok', version: c.env.API_VERSION, timestamp: new Date().toISOString() })
 })

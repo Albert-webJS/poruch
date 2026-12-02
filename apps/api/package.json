@@ -11,7 +11,7 @@
     "test:unit": "vitest run"
   },
   "dependencies": {
-    "@clerk/backend": "^1.0.0",
+    "@clerk/backend": "^3.33.1",
     "@hono/zod-openapi": "^0.18.0",
     "@hono/zod-validator": "^0.4.0",
     "@poruch/db": "workspace:*",

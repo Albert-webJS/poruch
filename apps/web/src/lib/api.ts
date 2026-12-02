@@ -92,6 +92,7 @@ export interface BookingStatus {
   proposedTime: string | null
   proposedMessage: string | null
   createdAt: string
+  hasReview: boolean
 }
 
 export interface CreateBookingPayload {
@@ -121,9 +122,17 @@ async function postApi<T>(path: string, body: unknown): Promise<T> {
   return json.data as T
 }
 
+export interface District {
+  id: string
+  slug: string
+  nameUk: string
+  sortOrder: number
+}
+
 export const api = {
   getCategories: () => fetchApi<Category[]>('/public/categories', { revalidate: 300 }),
   getCities: () => fetchApi<City[]>('/public/cities', { revalidate: 300 }),
+  getDistricts: (cityId: string) => fetchApi<District[]>(`/public/cities/${cityId}/districts`, { revalidate: 300 }),
   getProviders: (params?: { category?: string; city?: string }) => {
     const search = new URLSearchParams()
     if (params?.category) search.set('category', params.category)
@@ -140,4 +149,6 @@ export const api = {
   createBooking: (payload: CreateBookingPayload) =>
     postApi<{ id: string; accessToken: string }>('/bookings', payload),
   getBookingStatus: (token: string) => fetchApi<BookingStatus>(`/bookings/status/${token}`, { revalidate: false }),
+  submitReview: (token: string, data: { rating: number; comment?: string }) =>
+    postApi<{ id: string }>(`/bookings/review/${token}`, data),
 }

@@ -8,7 +8,7 @@
   // Uncomment after creating resources:
   // "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "<wrangler hyperdrive create poruch-db --connection-string=...>" }],
   // "kv_namespaces": [{ "binding": "KV", "id": "<wrangler kv namespace create poruch-kv>" }],
-  // "r2_buckets": [{ "binding": "R2", "bucket_name": "poruch-media" }],
+  "r2_buckets": [{ "binding": "R2", "bucket_name": "poruch-media" }],
   // "queues": { "producers": [{ "binding": "NOTIFICATIONS_QUEUE", "queue": "poruch-notifications" }] },
 
   "vars": {

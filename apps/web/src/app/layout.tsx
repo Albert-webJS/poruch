@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils'
 const manrope = Manrope({ subsets: ['latin', 'cyrillic'], variable: '--font-sans' })
 
 export const metadata: Metadata = {
+  metadataBase: new URL('https://poruch.app'),
   title: {
     default: 'Poruch — Знайди майстра поруч',
     template: '%s | Poruch',
@@ -18,6 +19,16 @@ export const metadata: Metadata = {
   description: 'Маркетплейс локальних послуг. Електрики, сантехніки та інші майстри у вашому місті.',
   icons: {
     icon: '/favicon.svg',
+  },
+  openGraph: {
+    title: 'Poruch — Знайди майстра поруч',
+    description: 'Маркетплейс локальних послуг. Електрики, сантехніки та інші майстри у вашому місті.',
+    siteName: 'Poruch',
+    locale: 'uk_UA',
+    type: 'website',
+  },
+  twitter: {
+    card: 'summary_large_image',
   },
 }
 

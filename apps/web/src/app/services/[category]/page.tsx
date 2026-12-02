@@ -15,9 +15,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     const categories = await api.getCategories()
     const cat = categories.find((c) => c.slug === slug)
     if (!cat) return { title: 'Категорія не знайдена' }
+    const title = `${cat.nameUk} — майстри у вашому місті`
+    const description = `Знайдіть перевірених спеціалістів у категорії "${cat.nameUk}". Відгуки, ціни, онлайн-запис.`
     return {
-      title: `${cat.nameUk} — майстри у вашому місті`,
-      description: `Знайдіть перевірених спеціалістів у категорії "${cat.nameUk}". Відгуки, ціни, онлайн-запис.`,
+      title,
+      description,
+      openGraph: { title, description },
     }
   } catch {
     return { title: 'Категорія' }

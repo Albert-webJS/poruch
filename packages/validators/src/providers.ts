@@ -70,3 +70,9 @@ export const UpdateProviderSlug = z.object({
 })
 
 export type UpdateProviderSlug = z.infer<typeof UpdateProviderSlug>
+
+export const UpdateServiceAreas = z.object({
+  districtIds: z.array(z.string().uuid()).max(20, 'Максимум 20 районів'),
+})
+
+export type UpdateServiceAreas = z.infer<typeof UpdateServiceAreas>

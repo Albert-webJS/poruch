@@ -14,9 +14,16 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params
   try {
     const provider = await api.getProvider(slug)
+    const title = `${provider.name} — ${provider.categoryName}`
+    const description = provider.description ?? `${provider.categoryName} у місті ${provider.cityName}. Відгуки, ціни, онлайн-запис.`
     return {
-      title: `${provider.name} — ${provider.categoryName}`,
-      description: provider.description ?? `${provider.categoryName} у місті ${provider.cityName}. Відгуки, ціни, онлайн-запис.`,
+      title,
+      description,
+      openGraph: {
+        title,
+        description,
+        ...(provider.photoUrl ? { images: [{ url: provider.photoUrl }] } : {}),
+      },
     }
   } catch {
     return { title: 'Майстер не знайдений' }

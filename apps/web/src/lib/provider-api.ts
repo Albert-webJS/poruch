@@ -70,6 +70,16 @@ export interface ProviderFullProfile {
   serviceAreas: { district: { id: string; nameUk: string } }[]
 }
 
+export interface MediaAsset {
+  id: string
+  r2Key: string
+  url: string
+  mimeType: string
+  sizeBytes: number
+  sortOrder: number
+  createdAt: string
+}
+
 export interface ProviderServiceItem {
   id: string
   name: string
@@ -89,6 +99,19 @@ export interface WorkingHour {
   isActive: boolean
 }
 
+export interface ProviderReview {
+  id: string
+  bookingId: string | null
+  rating: number
+  comment: string | null
+  isPublished: boolean
+  providerReply: string | null
+  providerRepliedAt: string | null
+  createdAt: string
+  clientContact: { name: string }
+  booking: { id: string; service: { name: string } } | null
+}
+
 export interface AvailabilityException {
   id: string
   date: string
@@ -100,6 +123,12 @@ export interface AvailabilityException {
 }
 
 export const providerApi = {
+  setupProfile: (token: Token, data: { name: string; categoryId: string; cityId: string }) =>
+    authFetch<ProviderFullProfile>('/providers/me', token, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+
   getProfile: (token: Token) =>
     authFetch<ProviderFullProfile>('/providers/me', token),
 
@@ -191,5 +220,62 @@ export const providerApi = {
   deleteException: (token: Token, id: string) =>
     authFetch<{ deleted: boolean }>(`/schedule/exceptions/${id}`, token, {
       method: 'DELETE',
+    }),
+
+  getAreas: (token: Token) =>
+    authFetch<{ id: string; districtId: string; nameUk: string }[]>('/providers/me/areas', token),
+
+  updateAreas: (token: Token, districtIds: string[]) =>
+    authFetch<{ id: string; districtId: string; nameUk: string }[]>('/providers/me/areas', token, {
+      method: 'PUT',
+      body: JSON.stringify({ districtIds }),
+    }),
+
+  uploadPhoto: async (token: Token, file: File): Promise<{ photoUrl: string }> => {
+    const form = new FormData()
+    form.append('file', file)
+    const res = await fetch(`${API_URL}/api/v1/providers/me/photo`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: form,
+    })
+    const json = await res.json()
+    if (!res.ok) throw new Error(json.error?.message ?? `API error: ${res.status}`)
+    return json.data
+  },
+
+  deletePhoto: (token: Token) =>
+    authFetch<{ deleted: boolean }>('/providers/me/photo', token, {
+      method: 'DELETE',
+    }),
+
+  getMedia: (token: Token) =>
+    authFetch<MediaAsset[]>('/providers/me/media', token),
+
+  uploadMedia: async (token: Token, file: File): Promise<MediaAsset> => {
+    const form = new FormData()
+    form.append('file', file)
+    const res = await fetch(`${API_URL}/api/v1/providers/me/media`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: form,
+    })
+    const json = await res.json()
+    if (!res.ok) throw new Error(json.error?.message ?? `API error: ${res.status}`)
+    return json.data
+  },
+
+  deleteMedia: (token: Token, id: string) =>
+    authFetch<{ deleted: boolean }>(`/providers/me/media/${id}`, token, {
+      method: 'DELETE',
+    }),
+
+  getReviews: (token: Token) =>
+    authFetch<ProviderReview[]>('/providers/me/reviews', token),
+
+  replyToReview: (token: Token, id: string, reply: string) =>
+    authFetch<ProviderReview>(`/providers/me/reviews/${id}/reply`, token, {
+      method: 'PATCH',
+      body: JSON.stringify({ reply }),
     }),
 }

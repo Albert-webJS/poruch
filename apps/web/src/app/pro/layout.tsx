@@ -1,7 +1,10 @@
 'use client'
 
 import Link from 'next/link'
-import { usePathname } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
+import { useAuth } from '@clerk/nextjs'
+import { useState, useEffect } from 'react'
+import { providerApi } from '@/lib/provider-api'
 
 const tabs = [
   {
@@ -44,6 +47,45 @@ const tabs = [
 
 export default function ProLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
+  const router = useRouter()
+  const { getToken } = useAuth()
+  const [checked, setChecked] = useState(false)
+  const isSetup = pathname === '/pro/setup'
+
+  useEffect(() => {
+    if (isSetup) {
+      setChecked(true)
+      return
+    }
+
+    let cancelled = false
+    async function check() {
+      try {
+        const token = await getToken()
+        await providerApi.getProfile(token)
+        if (!cancelled) setChecked(true)
+      } catch {
+        // No profile → redirect to setup
+        if (!cancelled) router.replace('/pro/setup')
+      }
+    }
+    check()
+    return () => { cancelled = true }
+  }, [getToken, router, isSetup])
+
+  // Setup page — no tab bar, no guard
+  if (isSetup) {
+    return <>{children}</>
+  }
+
+  // Wait for profile check
+  if (!checked) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <div className="animate-pulse text-muted-foreground text-sm">Завантаження...</div>
+      </div>
+    )
+  }
 
   return (
     <div className="pb-[calc(4rem+env(safe-area-inset-bottom,0px))]">

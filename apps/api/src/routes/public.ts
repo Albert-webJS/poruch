@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import { eq, and, isNull, asc } from 'drizzle-orm'
-import { providerProfiles, providerServices, serviceCategories, cities } from '@poruch/db/schema'
+import { providerProfiles, providerServices, serviceCategories, cities, districts } from '@poruch/db/schema'
 import type { AppEnv } from '../lib/bindings.js'
 import { getDb } from '../lib/db.js'
 import { success } from '../lib/response.js'
@@ -104,6 +104,18 @@ publicRoutes.get('/cities', async (c) => {
   })
 
   return success(c, allCities)
+})
+
+publicRoutes.get('/cities/:cityId/districts', async (c) => {
+  const db = getDb(c)
+  const cityId = c.req.param('cityId')
+
+  const list = await db.query.districts.findMany({
+    where: eq(districts.cityId, cityId),
+    orderBy: [asc(districts.sortOrder)],
+  })
+
+  return success(c, list)
 })
 
 publicRoutes.get('/providers', async (c) => {

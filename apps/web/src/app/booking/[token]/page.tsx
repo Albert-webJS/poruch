@@ -115,6 +115,25 @@ export default async function BookingStatusPage({ params }: Props) {
             <CancelButton token={token} />
           )}
 
+          {/* Залишити відгук для завершених бронювань */}
+          {booking.status === 'completed' && !booking.hasReview && (
+            <Link
+              href={`/booking/${token}/review`}
+              className="block w-full text-center bg-primary text-white px-5 py-3 rounded-xl text-sm font-semibold hover:bg-primary/80 transition-colors"
+            >
+              Залишити відгук
+            </Link>
+          )}
+
+          {booking.status === 'completed' && booking.hasReview && (
+            <div className="flex items-center gap-2 text-sm text-green-700 bg-green-50 rounded-xl px-4 py-3">
+              <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+              </svg>
+              Дякуємо за ваш відгук!
+            </div>
+          )}
+
           {/* Back link */}
           <Link
             href={`/p/${booking.providerSlug}`}
